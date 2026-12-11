@@ -57,9 +57,9 @@
       <div><h2 id="booking-title">Демозапись</h2><p>Чтобы договориться о настоящем приёме, позвоните администратору клиники.</p><div class="actions"><a href="tel:+375296717131">Позвонить в клинику · +375 29 671-71-31</a></div></div>
       <form method="post" id="demo-form" data-booking-api="https://estetika-plus-pinsk-presentation.still-trail-8597.chatgpt.site" aria-describedby="demo-form-note">
         <h3>Врач и время</h3>
-        <p id="demo-form-note">Выберите услугу, врача и время. Заявка поступит сотруднику в Telegram. Это демонстрация: имена врачей и контакты вымышлены.</p>
+        <p id="demo-form-note">Выберите услугу и время. Можно оставить «Любой врач» — имя врача указано рядом со временем. Заявка поступит сотруднику в Telegram. Это демонстрация: имена врачей и контакты вымышлены.</p>
         <label>Услуга<select name="service"><option>Консультация</option><option>Лечение зубов</option><option>Ортодонтия</option><option>Имплантация</option><option>Протезирование</option><option>Профгигиена</option><option>Хирургия</option></select></label>
-        <label>Врач<select name="doctor" required></select></label>
+        <label>Врач<select name="doctor"></select></label>
         <fieldset class="slot-choices" id="slot-days" hidden><legend>День</legend><div></div></fieldset>
         <fieldset class="slot-choices" id="slot-times" hidden><legend>Время по Пинску</legend><div></div></fieldset>
         <p id="slot-summary" class="slot-summary" hidden></p>
@@ -154,6 +154,6 @@
 <script src="./vendor/gsap.min.js?v=79a89c303e14" defer></script>
 <script src="./vendor/ScrollTrigger.min.js?v=c9bd662926c5" defer></script>
 <script src="./hero-turn.js?v=dfd4891cf6dd" defer></script>
-<script src="./booking.js?v=4.2" defer></script>
+<script src="./booking.js?v=4.5" defer></script>
 </body>
 </html>

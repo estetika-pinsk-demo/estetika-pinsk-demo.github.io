@@ -47,7 +47,9 @@
     return element;
   }
   function syncSubmit() {
-    submit.disabled = !selected || sending || ['pending','accepted'].includes(bookingState);
+    const alreadyBooked = ['pending','accepted'].includes(bookingState);
+    submit.disabled = !selected || sending || alreadyBooked;
+    submit.textContent = alreadyBooked ? 'Заявка уже отправлена' : 'Отправить тестовую заявку';
   }
   function renderChoices() {
     const dates = [...new Map(slots.map(slot=>[dayKey(slot.starts),dateFormatter.format(slot.starts)]))];
@@ -119,7 +121,7 @@
         const details=booking.doctor+' · '+formatter.format(booking.starts)+' (Пинск).';
         const byState={
           pending:'Тестовая заявка №'+booking.id+' отправлена. '+details,
-          accepted:'Тестовая заявка №'+booking.id+' отправлена. '+details+' При реальной записи детали визита согласуют по телефону.',
+          accepted:'Тестовая заявка №'+booking.id+' отправлена. '+details+' В этом браузере можно оставить одну активную заявку. При реальной записи детали визита согласуют по телефону.',
           rejected:'Выберите другое свободное время.',
           expired:'Срок ожидания истёк. Выберите другое свободное время.',
           completed:'Время тестового визита прошло.',
