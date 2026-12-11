@@ -48,9 +48,11 @@ nav a:hover,.phone:hover{text-decoration:underline}
 .intro-city{color:var(--accent)}
 .intro-media{position:relative;width:min(100%,37rem);aspect-ratio:1.08;justify-self:center;overflow:hidden;isolation:isolate;border-radius:2rem;background:#ede4cf;pointer-events:none}
 .intro-media img,.intro-media video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;mask-image:radial-gradient(closest-side,#000 78%,transparent)}
-.intro-media video{visibility:hidden}
+.intro-media video{opacity:0}
+.intro-media .intro-play{position:absolute;z-index:2;inset:auto .75rem .75rem;max-width:max-content;margin-inline:auto;pointer-events:auto;font-size:.8rem}
 .intro-motion-cue{display:none}
-@media(prefers-reduced-motion:no-preference){.intro-media.has-motion video{visibility:visible}}
+@media(prefers-reduced-motion:no-preference){.intro-media.has-motion video{opacity:1}.intro-media.has-motion img{visibility:hidden}}
+@media(prefers-reduced-motion:reduce){.intro-media .intro-play{display:none}}
 @media(min-width:900px) and (min-height:640px) and (prefers-reduced-motion:no-preference) and (scripting:enabled){
   .intro::after{content:"";display:block;height:clamp(150px,24svh,240px)}
   .intro-screen{position:sticky;top:0}

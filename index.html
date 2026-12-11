@@ -10,7 +10,7 @@
 <meta name="description" content="Эстетика Плюс — стоматология в Пинске на улице Гоголя, 36. Лечение зубов, ортодонтия, имплантация и профессиональная гигиена.">
 <title>Эстетика Плюс — стоматология в Пинске</title>
 <link rel="preload" href="./manrope-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./styles.css?v=4.1">
+<link rel="stylesheet" href="./styles.css?v=4.6">
 </head>
 <body>
 <a class="skip-link" href="#top">Перейти к содержанию</a>
@@ -30,9 +30,10 @@
         <p>Выберите врача и удобное время. Детали визита можно согласовать с администратором по телефону.</p>
         <div class="actions"><a class="button" href="tel:+375296717131">Позвонить в клинику</a><a class="button secondary" href="#booking">Выбрать время</a></div>
       </div>
-      <div class="intro-media" aria-hidden="true">
+      <div class="intro-media">
         <img src="./hero-poster.jpg?v=28c31c840386" alt="" width="648" height="648" fetchpriority="high">
-        <video muted playsinline preload="none" data-src="./hero-turn.mp4?v=411812ba7f1f" data-fps="30"></video>
+        <video muted playsinline aria-hidden="true" preload="none" data-src="./hero-turn.mp4?v=411812ba7f1f" data-fps="30"></video>
+        <button class="button secondary compact intro-play" type="button" hidden>Воспроизвести анимацию</button>
       </div>
       <div class="intro-motion-cue" aria-hidden="true">Прокрутите, чтобы рассмотреть</div>
     </div>
@@ -59,11 +60,11 @@
         <h3>Врач и время</h3>
         <p id="demo-form-note">Выберите услугу и время. Можно оставить «Любой врач» — имя врача указано рядом со временем. Заявка поступит сотруднику в Telegram. Это демонстрация: имена врачей и контакты вымышлены.</p>
         <label>Услуга<select name="service"><option>Консультация</option><option>Лечение зубов</option><option>Ортодонтия</option><option>Имплантация</option><option>Протезирование</option><option>Профгигиена</option><option>Хирургия</option></select></label>
-        <label>Врач<select name="doctor"></select></label>
+        <label>Врач<select name="doctor"><option value="">Любой врач</option><option value="vetrova" data-services="Консультация|Лечение зубов|Профгигиена">Анна Ветрова</option><option value="lanskoy" data-services="Консультация|Имплантация|Хирургия">Максим Ланской</option><option value="mironova" data-services="Консультация|Ортодонтия">Елена Миронова</option><option value="orlova" data-services="Консультация|Протезирование">Ирина Орлова</option></select></label>
         <fieldset class="slot-choices" id="slot-days" hidden><legend>День</legend><div></div></fieldset>
         <fieldset class="slot-choices" id="slot-times" hidden><legend>Время по Пинску</legend><div></div></fieldset>
         <p id="slot-summary" class="slot-summary" hidden></p>
-        <p id="slot-status" role="status"></p>
+        <p id="slot-status" role="status"></p><button class="button secondary compact" type="button" id="slot-retry" hidden>Обновить расписание</button>
         
         <button class="button" type="submit" disabled>Отправить тестовую заявку</button>
         <p class="status" role="status"></p>
@@ -153,7 +154,7 @@
 <script src="./navigation.js" defer></script>
 <script src="./vendor/gsap.min.js?v=79a89c303e14" defer></script>
 <script src="./vendor/ScrollTrigger.min.js?v=c9bd662926c5" defer></script>
-<script src="./hero-turn.js?v=dfd4891cf6dd" defer></script>
-<script src="./booking.js?v=4.5" defer></script>
+<script src="./hero-turn.js?v=4.6" defer></script>
+<script src="./booking.js?v=4.6" defer></script>
 </body>
 </html>

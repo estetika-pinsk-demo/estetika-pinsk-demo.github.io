@@ -5,9 +5,75 @@
   const video = media.querySelector('video');
   const pinnedLayout = matchMedia('(min-width: 900px) and (min-height: 640px) and (scripting: enabled)');
 
+  const motionAllowed = matchMedia('(prefers-reduced-motion: no-preference)');
+  const playButton = media.querySelector('.intro-play');
+
+  function startInlineMotion() {
+    let stopped = false;
+    let watchdog;
+    let observer;
+    const fallback = () => {
+      if(stopped) return;
+      media.classList.remove('has-motion');
+      playButton.hidden = false;
+    };
+    const playing = () => {
+      clearTimeout(watchdog);
+      media.classList.add('has-motion');
+      playButton.hidden = true;
+    };
+    const play = () => {
+      video.muted = true;
+      if(!video.hasAttribute('src')) video.src = video.dataset.src;
+      else if(video.error) video.load();
+      clearTimeout(watchdog);
+      watchdog=setTimeout(fallback,4500);
+      const result=video.play();
+      if(result) result.catch(fallback);
+    };
+    video.addEventListener('playing',playing);
+    video.addEventListener('error',fallback);
+    playButton.addEventListener('click',play);
+    if('IntersectionObserver' in window) {
+      observer=new IntersectionObserver(([entry])=>{
+        if(!entry.isIntersecting) return;
+        observer.disconnect();
+        play();
+      });
+      observer.observe(media);
+    } else play();
+    return () => {
+      stopped=true;
+      clearTimeout(watchdog);
+      observer?.disconnect();
+      video.removeEventListener('playing',playing);
+      video.removeEventListener('error',fallback);
+      playButton.removeEventListener('click',play);
+      playButton.hidden=true;
+      media.classList.remove('has-motion');
+      video.removeAttribute('src');
+      video.load();
+    };
+  }
+
+  let stopInlineMotion;
+  function syncMotion() {
+    if(motionAllowed.matches && !pinnedLayout.matches) {
+      if(!stopInlineMotion) stopInlineMotion=startInlineMotion();
+    } else if(stopInlineMotion) {
+      stopInlineMotion();
+      stopInlineMotion=null;
+    }
+  }
+  for(const query of [motionAllowed,pinnedLayout]) {
+    if(query.addEventListener) query.addEventListener('change',syncMotion);
+    else query.addListener(syncMotion);
+  }
+  syncMotion();
+
   if (window.gsap && window.ScrollTrigger) {
     gsap.registerPlugin(ScrollTrigger);
-    gsap.matchMedia().add('(prefers-reduced-motion: no-preference)', () => {
+    gsap.matchMedia().add('(min-width: 900px) and (min-height: 640px) and (scripting: enabled) and (prefers-reduced-motion: no-preference)', () => {
       const playhead = { progress: 0 };
       const frame = 1 / Number(video.dataset.fps);
 
@@ -47,9 +113,7 @@
         scrollTrigger: {
           trigger: intro,
           start: 'top top',
-          end: () => '+=' + (pinnedLayout.matches
-            ? intro.offsetHeight - screen.offsetHeight
-            : Math.min(window.innerHeight * 0.28, 230)),
+          end: () => '+=' + (intro.offsetHeight - screen.offsetHeight),
           scrub: 0.2,
         },
       });

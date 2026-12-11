@@ -4,6 +4,18 @@
   const submit = form.querySelector('button[type="submit"]');
   const status = form.querySelector('.status');
   const slotStatus = document.querySelector('#slot-status');
+  const retry = document.querySelector('#slot-retry');
+  const doctorOptions = Array.from(doctor.options);
+  const names = new Map(doctorOptions.map(option=>[option.value,option.text]));
+
+  function bookingId() {
+    if(typeof crypto.randomUUID==='function') return crypto.randomUUID();
+    const bytes=crypto.getRandomValues(new Uint8Array(16));
+    bytes[6]=(bytes[6]&15)|64;
+    bytes[8]=(bytes[8]&63)|128;
+    const hex=Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');
+    return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+  }
   const dayBox = document.querySelector('#slot-days');
   const timeBox = document.querySelector('#slot-times');
   const summary = document.querySelector('#slot-summary');
@@ -16,8 +28,8 @@
   let visit;
   if(api) {
     try { visit=localStorage.getItem('estetika:visit:v1'); } catch {}
-    if(!visit) {
-      visit=crypto.randomUUID();
+    if(!/^[a-f0-9-]{36}$/.test(visit ?? '')) {
+      visit=bookingId();
       try { localStorage.setItem('estetika:visit:v1',visit); } catch {}
     }
   }
@@ -34,7 +46,6 @@
   let sending = false;
   let selected;
   let slots = [];
-  let names = new Map();
   let day;
 
   function button(label,value,pressed,onClick) {
@@ -47,9 +58,8 @@
     return element;
   }
   function syncSubmit() {
-    const alreadyBooked = ['pending','accepted'].includes(bookingState);
-    submit.disabled = !selected || sending || alreadyBooked;
-    submit.textContent = alreadyBooked ? 'Заявка уже отправлена' : 'Отправить тестовую заявку';
+    submit.disabled = !selected || sending;
+    submit.textContent = sending ? 'Отправляем заявку…' : 'Отправить тестовую заявку';
   }
   function renderChoices() {
     const dates = [...new Map(slots.map(slot=>[dayKey(slot.starts),dateFormatter.format(slot.starts)]))];
@@ -78,28 +88,34 @@
 
   async function load(refreshDoctors, preferredDoctor) {
     const requestVersion = ++version;
+    if(refreshDoctors) {
+      const available=doctorOptions.filter(option=>!option.value || option.dataset.services.split('|').includes(service.value));
+      doctor.replaceChildren(...available);
+      doctor.value=available.some(option=>option.value===preferredDoctor) ? preferredDoctor : '';
+    }
+    retry.hidden = true;
     selected = null;
     slots = [];
     renderChoices();
     slotStatus.textContent = 'Проверяем свободное время…';
     const query = new URLSearchParams({service:service.value});
-    if (!refreshDoctors && doctor.value) query.set('doctor', doctor.value);
+    if (doctor.value) query.set('doctor', doctor.value);
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),10000);
     try {
-      const response = await bookingFetch('/api/slots?' + query);
+      const response = await bookingFetch('/api/slots?' + query,{signal:controller.signal});
       if (!response.ok) throw new Error();
       const data = await response.json();
       if (requestVersion !== version) return;
-      if (refreshDoctors) {
-        doctor.replaceChildren(new Option('Любой врач',''),...data.doctors.map(d => new Option(d.name, d.id)));
-        if (data.doctors.some(d => d.id === preferredDoctor)) doctor.value = preferredDoctor;
-      }
-      names = new Map(data.doctors.map(d=>[d.id,d.name]));
       slots = data.slots.filter(s => !doctor.value || s.doctor === doctor.value);
       renderChoices();
       slotStatus.textContent = slots.length ? '' : 'Подходящего времени пока нет. Можно выбрать другого врача или позвонить в клинику.';
     } catch {
-      if (requestVersion === version) slotStatus.textContent = 'Не удалось загрузить расписание. Попробуйте выбрать услугу ещё раз.';
-    }
+      if (requestVersion === version) {
+        slotStatus.textContent = 'Расписание временно не загрузилось. Выбор врача доступен. Попробуйте обновить расписание.';
+        retry.hidden = false;
+      }
+    } finally { clearTimeout(timeout); }
   }
   async function checkBooking() {
     const key=bookingKey;
@@ -121,7 +137,7 @@
         const details=booking.doctor+' · '+formatter.format(booking.starts)+' (Пинск).';
         const byState={
           pending:'Тестовая заявка №'+booking.id+' отправлена. '+details,
-          accepted:'Тестовая заявка №'+booking.id+' отправлена. '+details+' В этом браузере можно оставить одну активную заявку. При реальной записи детали визита согласуют по телефону.',
+          accepted:'Тестовая заявка №'+booking.id+' отправлена. '+details+' Можно выбрать другое время для следующей заявки. При реальной записи детали визита согласуют по телефону.',
           rejected:'Выберите другое свободное время.',
           expired:'Срок ожидания истёк. Выберите другое свободное время.',
           completed:'Время тестового визита прошло.',
@@ -141,6 +157,7 @@
   }
   service.addEventListener('change', () => load(true));
   doctor.addEventListener('change', () => load(false));
+  retry.addEventListener('click', () => load(false));
   document.querySelectorAll('[data-service]').forEach(link => link.addEventListener('click', () => {
     service.value = link.dataset.service;
     load(true, link.dataset.doctor);
@@ -150,8 +167,9 @@
     if (sending || !selected || submit.disabled) return;
     const fields = {service:service.value, doctor:selected.doctor, slot:selected.id};
     const key = JSON.stringify(fields);
-    if (active?.key !== key) active = {key, id:crypto.randomUUID()};
-    sending = submit.disabled = service.disabled = doctor.disabled = true;
+    if (active?.key !== key) active = {key, id:bookingId()};
+    sending = service.disabled = doctor.disabled = true;
+    syncSubmit();
     status.textContent = 'Отправляем заявку…';
     try {
       const response = await bookingFetch('/api/requests', {
@@ -161,7 +179,6 @@
       const result = await response.json();
       if (!response.ok) {
         status.textContent = result.error;
-        if(result.requestId) follow(result.requestId);
         if (response.status === 409) await load(false);
         return;
       }
