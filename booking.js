@@ -1,18 +1,3 @@
-const demoSlotTimes = function demoSlotTimes(now) {
-  const minute=60_000, day=1440*minute, minsk=180*minute;
-  const first=Math.floor((now+minsk)/day)*day;
-  const times=[];
-  for(let i=0;i<7;i++) {
-    const date=first+i*day;
-    const weekday=new Date(date).getUTCDay();
-    if(weekday===0) continue;
-    for(const offset of weekday===6 ? [630,780] : [630,780,900]) {
-      const time=date-minsk+offset*minute;
-      if(time>now) times.push(time);
-    }
-  }
-  return times;
-};
 {
   const form = document.querySelector('#demo-form');
   const { service, doctor } = form.elements;
@@ -36,6 +21,9 @@ const demoSlotTimes = function demoSlotTimes(now) {
   let slots = [];
   let version = 0;
   let sending = false;
+  let checking = false;
+  let receiptVersion = 0;
+  let receiptTimer;
   let formNearby = false;
 
   function bookingId() {
@@ -48,17 +36,18 @@ const demoSlotTimes = function demoSlotTimes(now) {
   }
   if(api) {
     try { visit=localStorage.getItem('estetika:visit:v1'); } catch {}
-    if(!/^[a-f0-9-]{36}$/.test(visit ?? '')) {
-      visit=bookingId();
-      try { localStorage.setItem('estetika:visit:v1',visit); } catch {}
-    }
+  }
+  function ensureVisit() {
+    if(!api || /^[a-f0-9-]{36}$/.test(visit ?? '')) return;
+    visit=bookingId();
+    try { localStorage.setItem('estetika:visit:v1',visit); } catch {}
   }
 
   async function bookingFetch(path,options={}) {
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),8000);
     const headers=new Headers(options.headers);
-    if(api && path.startsWith('/api/requests')) headers.set('x-estetika-visit',visit);
+    if(api && visit && path.startsWith('/api/requests')) headers.set('x-estetika-visit',visit);
     try {
       return await fetch(api+path,{...options,headers,signal:controller.signal,...(api ? {credentials:'omit'} : {})});
     } finally { clearTimeout(timeout); }
@@ -73,44 +62,63 @@ const demoSlotTimes = function demoSlotTimes(now) {
     return element;
   }
   function syncSubmit() {
-    submit.disabled = !selected || sending;
+    submit.disabled = !selected || checking || sending;
     submit.textContent = sending ? 'Отправляем заявку…' : 'Отправить тестовую заявку';
+  }
+  function renderGroup(group, buttons) {
+    const list=group.querySelector('div');
+    const focused=document.activeElement;
+    const previous=focused?.closest('button[data-value]');
+    const hadFocus=group.contains(focused);
+    const oldIndex=previous && list.contains(previous) ? Array.from(list.children).indexOf(previous) : -1;
+    group.hidden=!buttons.length && !hadFocus;
+    for(const control of buttons) control.setAttribute('aria-disabled',String(checking || sending));
+    list.replaceChildren(...buttons);
+    if(oldIndex<0) return;
+    const same=buttons.find(control=>control.dataset.value===previous.dataset.value);
+    const nearest=buttons[Math.min(oldIndex,buttons.length-1)];
+    (same ?? nearest ?? group.querySelector('legend')).focus({preventScroll:true});
   }
   function renderChoices() {
     const dates = [...new Map(slots.map(slot=>[dayKey(slot.starts),dateFormatter.format(slot.starts)]))];
     if(!dates.some(([value])=>value===day)) day = dates[0]?.[0];
     const times = slots.filter(item=>dayKey(item.starts)===day);
-    dayBox.hidden = !dates.length;
-    timeBox.hidden = !times.length;
-    dayBox.querySelector('div').replaceChildren(...dates.map(([key,label])=>button(label,key,key===day,()=>{
+    renderGroup(dayBox,dates.map(([key,label])=>button(label,key,key===day,()=>{
+      if(checking || sending || key===day) return;
+      resetReceipt();
       day=key;
       selected=null;
       renderChoices();
-      dayBox.querySelector('[aria-pressed="true"]')?.focus();
     })));
-    timeBox.querySelector('div').replaceChildren(...times.map(item=>{
+    renderGroup(timeBox,times.map(item=>{
       const time = timeFormatter.format(item.starts);
-      return button(doctor.value ? time : time+' · '+names.get(item.doctor), item.id ?? item.doctor+':'+item.starts, Boolean(sameSlot(selected,item)), ()=>{
-        selected = item;
+      return button(doctor.value ? time : time+' · '+names.get(item.doctor), item.id, Boolean(sameSlot(selected,item)), ()=>{
+        if(checking || sending || sameSlot(selected,item)) return;
+        resetReceipt();
+        selected=item;
         renderChoices();
-        timeBox.querySelector('[aria-pressed="true"]')?.focus();
       });
     }));
     summary.hidden = !selected;
     summary.textContent = selected ? names.get(selected.doctor)+' · '+formatter.format(selected.starts) : '';
     syncSubmit();
   }
-  function provisionalSlots() {
-    const doctors=doctor.value ? [doctor.value] : Array.from(doctor.options).map(option=>option.value).filter(Boolean);
-    return demoSlotTimes(Date.now()).flatMap(starts=>doctors.map(doctor=>({doctor,starts})));
+  function setChecking(value) {
+    checking=value;
+    for(const control of form.querySelectorAll('.slot-choices button')) {
+      control.setAttribute('aria-disabled',String(checking || sending));
+    }
+    syncSubmit();
   }
   function queueRefresh(delay) {
     clearTimeout(refreshTimer);
-    if(!document.hidden && formNearby) refreshTimer=setTimeout(()=>refreshSchedule(),delay);
+    if(!document.hidden && formNearby) refreshTimer=setTimeout(()=>checking ? queueRefresh(1500) : refreshSchedule(),delay);
   }
   async function refreshSchedule() {
     if(sending) return queueRefresh(4000);
     const requestVersion = ++version;
+    setChecking(true);
+    slotStatus.textContent='Проверяем свободное время…';
     const query = new URLSearchParams({service:service.value});
     if (doctor.value) query.set('doctor', doctor.value);
     try {
@@ -120,6 +128,7 @@ const demoSlotTimes = function demoSlotTimes(now) {
       if (requestVersion !== version) return;
       const chosen=selected;
       slots=data.slots;
+      checking=false;
       selected=slots.find(item=>sameSlot(item,chosen));
       renderChoices();
       slotStatus.textContent = chosen && !selected
@@ -128,36 +137,69 @@ const demoSlotTimes = function demoSlotTimes(now) {
       queueRefresh(18000);
     } catch {
       if(requestVersion!==version) return;
-      slotStatus.textContent = 'Показано деморасписание. Проверим, свободно ли время, при отправке заявки.';
+      slots=[];
+      selected=null;
+      checking=false;
+      renderChoices();
+      slotStatus.textContent='Не удалось проверить расписание. Повторим проверку автоматически.';
       queueRefresh(6500);
     }
   }
   function load(refreshDoctors, preferredDoctor) {
+    resetReceipt();
+    clearTimeout(refreshTimer);
     if(refreshDoctors) {
       const available=doctorOptions.filter(option=>!option.value || option.dataset.services.split('|').includes(service.value));
       doctor.replaceChildren(...available);
       doctor.value=available.some(option=>option.value===preferredDoctor) ? preferredDoctor : '';
     }
     selected = null;
-    slots=provisionalSlots();
-    slotStatus.textContent = 'Сверяем свободное время…';
+    slots=[];
+    checking=true;
     renderChoices();
     refreshSchedule();
   }
 
-  function showSaved(id,key,details='') {
-    status.dataset.state='accepted';
-    status.textContent='Тестовая заявка №'+id+' отправлена.'+(details ? ' '+details : '')+' Можно выбрать другое время для следующей заявки.';
-    try { localStorage.setItem(storageKey,key); } catch {}
+  const deliveryLabels={
+    pending:'Ожидаем подтверждения от Telegram.',
+    retrying:'Telegram ещё не подтвердил уведомление. Повторяем отправку.',
+    confirmed:'Telegram подтвердил отправку уведомления сотруднику.',
+    unavailable:'Уведомление в Telegram сейчас недоступно.',
+    unconfirmed:'Telegram не подтвердил отправку уведомления.',
+  };
+  function resetReceipt() {
+    receiptVersion++;
+    clearTimeout(receiptTimer);
+    status.textContent='';
+    delete status.dataset.state;
   }
-  async function restoreBooking(key) {
-    if(!key) return;
+  function receiptText(id,details,previous,delivery) {
+    status.dataset.state='accepted';
+    const title=previous ? 'Предыдущая заявка №'+id+' (тестовая).' : 'Тестовая заявка сохранена. №'+id+'.';
+    status.textContent=[title,details,deliveryLabels[delivery]].filter(Boolean).join(' ');
+  }
+  async function checkReceipt(key,generation,previous,until) {
+    let repeat=true;
     try {
       const response=await bookingFetch('/api/requests/'+encodeURIComponent(key));
-      if(!response.ok || sending || status.textContent) return;
+      if(generation!==receiptVersion) return;
+      if(response.status===404) return;
+      if(!response.ok) throw new Error();
       const booking=await response.json();
-      if(booking.state==='accepted') showSaved(booking.id,key,booking.doctor+' · '+formatter.format(booking.starts)+' (Пинск).');
+      if(generation!==receiptVersion || !['accepted','completed','pending'].includes(booking.state)) return;
+      const details=booking.doctor+' · '+formatter.format(booking.starts)+' (Пинск).';
+      receiptText(booking.id,details,previous,booking.delivery);
+      repeat=['pending','retrying'].includes(booking.delivery);
     } catch {}
+    if(generation===receiptVersion && repeat && Date.now()<until) {
+      receiptTimer=setTimeout(()=>checkReceipt(key,generation,previous,until),2500);
+    }
+  }
+  function showSaved(id,key,details='') {
+    resetReceipt();
+    receiptText(id,details,false,'pending');
+    try { localStorage.setItem(storageKey,key); } catch {}
+    checkReceipt(key,receiptVersion,false,Date.now()+120000);
   }
   function nativeSubmit(fields,requestId) {
     try { sessionStorage.setItem(nativeKey,requestId); } catch {}
@@ -179,20 +221,22 @@ const demoSlotTimes = function demoSlotTimes(now) {
   service.addEventListener('change', () => load(true));
   doctor.addEventListener('change', () => load(false));
   document.querySelectorAll('[data-service]').forEach(link => link.addEventListener('click', () => {
+    if(sending) return;
     service.value = link.dataset.service;
     load(true,link.dataset.doctor);
   }));
   form.addEventListener('submit',async event=>{
     event.preventDefault();
-    if(sending || !selected || submit.disabled) return;
+    if(sending || checking || !selected || submit.disabled) return;
+    ensureVisit();
     const chosen=selected;
-    const fields={service:service.value,doctor:chosen.doctor,starts:chosen.starts};
+    const fields={service:service.value,doctor:chosen.doctor,slot:chosen.id,starts:chosen.starts};
     const key=JSON.stringify(fields);
     if(active?.key!==key) active={key,id:bookingId()};
     sending=service.disabled=doctor.disabled=true;
-    delete status.dataset.state;
-    syncSubmit();
-    status.textContent='Отправляем заявку…';
+    resetReceipt();
+    setChecking(false);
+    status.textContent='Сохраняем заявку…';
     let navigating=false;
     try {
       const response=await bookingFetch('/api/requests',{
@@ -224,7 +268,7 @@ const demoSlotTimes = function demoSlotTimes(now) {
     } finally {
       if(!navigating) {
         sending=service.disabled=doctor.disabled=false;
-        syncSubmit();
+        setChecking(false);
         queueRefresh(800);
       }
     }
@@ -242,6 +286,7 @@ const demoSlotTimes = function demoSlotTimes(now) {
   const params=new URLSearchParams(location.search);
   if([...service.options].some(option=>option.value===params.get('service'))) service.value=params.get('service');
   const nativeResult=params.get('demo-result'), nativeRequest=params.get('demo-request');
+  load(true,params.get('doctor'));
   if(nativeResult) {
     try {
       const pending=sessionStorage.getItem(nativeKey);
@@ -256,7 +301,9 @@ const demoSlotTimes = function demoSlotTimes(now) {
     for(const key of ['demo-result','demo-request','demo-number']) params.delete(key);
     history.replaceState(null,'',location.pathname+(params.size?'?'+params:'')+location.hash);
   } else {
-    try { restoreBooking(localStorage.getItem(storageKey)); } catch {}
+    try {
+      const previous=localStorage.getItem(storageKey);
+      if(previous) checkReceipt(previous,receiptVersion,true,Date.now()+120000);
+    } catch {}
   }
-  load(true,params.get('doctor'));
 }
