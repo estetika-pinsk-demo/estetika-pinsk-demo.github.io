@@ -1,12 +1,42 @@
+const demoSlotTimes = function demoSlotTimes(now) {
+  const minute=60_000, day=1440*minute, minsk=180*minute;
+  const first=Math.floor((now+minsk)/day)*day;
+  const times=[];
+  for(let i=0;i<7;i++) {
+    const date=first+i*day;
+    const weekday=new Date(date).getUTCDay();
+    if(weekday===0) continue;
+    for(const offset of weekday===6 ? [630,780] : [630,780,900]) {
+      const time=date-minsk+offset*minute;
+      if(time>now) times.push(time);
+    }
+  }
+  return times;
+};
 {
   const form = document.querySelector('#demo-form');
   const { service, doctor } = form.elements;
   const submit = form.querySelector('button[type="submit"]');
   const status = form.querySelector('.status');
   const slotStatus = document.querySelector('#slot-status');
-  const retry = document.querySelector('#slot-retry');
+  const dayBox = document.querySelector('#slot-days');
+  const timeBox = document.querySelector('#slot-times');
+  const summary = document.querySelector('#slot-summary');
   const doctorOptions = Array.from(doctor.options);
   const names = new Map(doctorOptions.map(option=>[option.value,option.text]));
+  const formatter = new Intl.DateTimeFormat('ru-BY', {dateStyle:'full', timeStyle:'short', timeZone:'Europe/Minsk'});
+  const dateFormatter = new Intl.DateTimeFormat('ru-BY', {weekday:'short', month:'long', day:'numeric', timeZone:'Europe/Minsk'});
+  const timeFormatter = new Intl.DateTimeFormat('ru-BY', {hour:'2-digit', minute:'2-digit', timeZone:'Europe/Minsk'});
+  const dayKey = starts => new Date(starts + 3 * 3600000).toISOString().slice(0,10);
+  const sameSlot = (a,b) => a && b && a.doctor===b.doctor && a.starts===b.starts;
+  const storageKey = 'estetika:booking:v1';
+  const nativeKey = 'estetika:submit:v1';
+  const api = form.dataset.bookingApi ?? '';
+  let visit, selected, active, day, refreshTimer;
+  let slots = [];
+  let version = 0;
+  let sending = false;
+  let formNearby = false;
 
   function bookingId() {
     if(typeof crypto.randomUUID==='function') return crypto.randomUUID();
@@ -16,16 +46,6 @@
     const hex=Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');
     return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
   }
-  const dayBox = document.querySelector('#slot-days');
-  const timeBox = document.querySelector('#slot-times');
-  const summary = document.querySelector('#slot-summary');
-  const formatter = new Intl.DateTimeFormat('ru-BY', {dateStyle:'full', timeStyle:'short', timeZone:'Europe/Minsk'});
-  const dateFormatter = new Intl.DateTimeFormat('ru-BY', {weekday:'short', month:'long', day:'numeric', timeZone:'Europe/Minsk'});
-  const timeFormatter = new Intl.DateTimeFormat('ru-BY', {hour:'2-digit', minute:'2-digit', timeZone:'Europe/Minsk'});
-  const dayKey = starts => new Date(starts + 3 * 3600000).toISOString().slice(0,10);
-  const storageKey = 'estetika:booking:v1';
-  const api = form.dataset.bookingApi ?? '';
-  let visit;
   if(api) {
     try { visit=localStorage.getItem('estetika:visit:v1'); } catch {}
     if(!/^[a-f0-9-]{36}$/.test(visit ?? '')) {
@@ -33,21 +53,16 @@
       try { localStorage.setItem('estetika:visit:v1',visit); } catch {}
     }
   }
-  function bookingFetch(path, options = {}) {
-    if(!api) return fetch(path,options);
-    const headers=new Headers(options.headers);
-    if(path.startsWith('/api/requests')) headers.set('x-estetika-visit',visit);
-    return fetch(api+path,{...options,headers,credentials:'omit'});
-  }
-  let version = 0;
-  let active;
-  let bookingKey;
-  let bookingState;
-  let sending = false;
-  let selected;
-  let slots = [];
-  let day;
 
+  async function bookingFetch(path,options={}) {
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),8000);
+    const headers=new Headers(options.headers);
+    if(api && path.startsWith('/api/requests')) headers.set('x-estetika-visit',visit);
+    try {
+      return await fetch(api+path,{...options,headers,signal:controller.signal,...(api ? {credentials:'omit'} : {})});
+    } finally { clearTimeout(timeout); }
+  }
   function button(label,value,pressed,onClick) {
     const element = document.createElement('button');
     element.type = 'button';
@@ -75,7 +90,7 @@
     })));
     timeBox.querySelector('div').replaceChildren(...times.map(item=>{
       const time = timeFormatter.format(item.starts);
-      return button(doctor.value ? time : time+' · '+names.get(item.doctor), item.id, selected?.id===item.id, ()=>{
+      return button(doctor.value ? time : time+' · '+names.get(item.doctor), item.id ?? item.doctor+':'+item.starts, Boolean(sameSlot(selected,item)), ()=>{
         selected = item;
         renderChoices();
         timeBox.querySelector('[aria-pressed="true"]')?.focus();
@@ -85,117 +100,163 @@
     summary.textContent = selected ? names.get(selected.doctor)+' · '+formatter.format(selected.starts) : '';
     syncSubmit();
   }
-
-  async function load(refreshDoctors, preferredDoctor) {
+  function provisionalSlots() {
+    const doctors=doctor.value ? [doctor.value] : Array.from(doctor.options).map(option=>option.value).filter(Boolean);
+    return demoSlotTimes(Date.now()).flatMap(starts=>doctors.map(doctor=>({doctor,starts})));
+  }
+  function queueRefresh(delay) {
+    clearTimeout(refreshTimer);
+    if(!document.hidden && formNearby) refreshTimer=setTimeout(()=>refreshSchedule(),delay);
+  }
+  async function refreshSchedule() {
+    if(sending) return queueRefresh(4000);
     const requestVersion = ++version;
+    const query = new URLSearchParams({service:service.value});
+    if (doctor.value) query.set('doctor', doctor.value);
+    try {
+      const response = await bookingFetch('/api/slots?' + query);
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (requestVersion !== version) return;
+      const chosen=selected;
+      slots=data.slots;
+      selected=slots.find(item=>sameSlot(item,chosen));
+      renderChoices();
+      slotStatus.textContent = chosen && !selected
+        ? 'Выбранное время уже занято или прошло. Выберите другое свободное время.'
+        : slots.length ? '' : 'Свободного времени пока нет. Расписание обновится автоматически.';
+      queueRefresh(18000);
+    } catch {
+      if(requestVersion!==version) return;
+      slotStatus.textContent = 'Показано деморасписание. Проверим, свободно ли время, при отправке заявки.';
+      queueRefresh(6500);
+    }
+  }
+  function load(refreshDoctors, preferredDoctor) {
     if(refreshDoctors) {
       const available=doctorOptions.filter(option=>!option.value || option.dataset.services.split('|').includes(service.value));
       doctor.replaceChildren(...available);
       doctor.value=available.some(option=>option.value===preferredDoctor) ? preferredDoctor : '';
     }
-    retry.hidden = true;
     selected = null;
-    slots = [];
+    slots=provisionalSlots();
+    slotStatus.textContent = 'Сверяем свободное время…';
     renderChoices();
-    slotStatus.textContent = 'Проверяем свободное время…';
-    const query = new URLSearchParams({service:service.value});
-    if (doctor.value) query.set('doctor', doctor.value);
-    const controller=new AbortController();
-    const timeout=setTimeout(()=>controller.abort(),10000);
-    try {
-      const response = await bookingFetch('/api/slots?' + query,{signal:controller.signal});
-      if (!response.ok) throw new Error();
-      const data = await response.json();
-      if (requestVersion !== version) return;
-      slots = data.slots.filter(s => !doctor.value || s.doctor === doctor.value);
-      renderChoices();
-      slotStatus.textContent = slots.length ? '' : 'Подходящего времени пока нет. Можно выбрать другого врача или позвонить в клинику.';
-    } catch {
-      if (requestVersion === version) {
-        slotStatus.textContent = 'Расписание временно не загрузилось. Выбор врача доступен. Попробуйте обновить расписание.';
-        retry.hidden = false;
-      }
-    } finally { clearTimeout(timeout); }
+    refreshSchedule();
   }
-  async function checkBooking() {
-    const key=bookingKey;
+
+  function showSaved(id,key,details='') {
+    status.dataset.state='accepted';
+    status.textContent='Тестовая заявка №'+id+' отправлена.'+(details ? ' '+details : '')+' Можно выбрать другое время для следующей заявки.';
+    try { localStorage.setItem(storageKey,key); } catch {}
+  }
+  async function restoreBooking(key) {
     if(!key) return;
     try {
       const response=await bookingFetch('/api/requests/'+encodeURIComponent(key));
-      if(key!==bookingKey) return;
-      if(response.status===404){
-        bookingKey=bookingState=null;
-        try { localStorage.removeItem(storageKey); } catch {}
-        return;
-      }
-      if(!response.ok) return;
+      if(!response.ok || sending || status.textContent) return;
       const booking=await response.json();
-      if(key!==bookingKey) return;
-      if(booking.state!==bookingState || !status.dataset.state) {
-        bookingState=booking.state;
-        status.dataset.state=bookingState;
-        const details=booking.doctor+' · '+formatter.format(booking.starts)+' (Пинск).';
-        const byState={
-          pending:'Тестовая заявка №'+booking.id+' отправлена. '+details,
-          accepted:'Тестовая заявка №'+booking.id+' отправлена. '+details+' Можно выбрать другое время для следующей заявки. При реальной записи детали визита согласуют по телефону.',
-          rejected:'Выберите другое свободное время.',
-          expired:'Срок ожидания истёк. Выберите другое свободное время.',
-          completed:'Время тестового визита прошло.',
-        };
-        status.textContent=byState[bookingState]??'';
-        if(['rejected','expired','completed'].includes(bookingState)) load(false);
-      }
-    } catch { /* Leave the last confirmed state visible during a network failure. */ }
-    finally { syncSubmit(); }
+      if(booking.state==='accepted') showSaved(booking.id,key,booking.doctor+' · '+formatter.format(booking.starts)+' (Пинск).');
+    } catch {}
   }
-  function follow(key) {
-    bookingKey=key;
-    bookingState=null;
-    delete status.dataset.state;
-    try { localStorage.setItem(storageKey,key); } catch {}
-    checkBooking();
+  function nativeSubmit(fields,requestId) {
+    try { sessionStorage.setItem(nativeKey,requestId); } catch {}
+    const fallback=document.createElement('form');
+    fallback.hidden=true;
+    fallback.method='post';
+    fallback.action=api+'/api/booking-form';
+    for(const [name,value] of Object.entries({...fields,requestId,visit})) {
+      const input=document.createElement('input');
+      input.type='hidden';
+      input.name=name;
+      input.value=value;
+      fallback.append(input);
+    }
+    document.body.append(fallback);
+    fallback.submit();
   }
+
   service.addEventListener('change', () => load(true));
   doctor.addEventListener('change', () => load(false));
-  retry.addEventListener('click', () => load(false));
   document.querySelectorAll('[data-service]').forEach(link => link.addEventListener('click', () => {
     service.value = link.dataset.service;
-    load(true, link.dataset.doctor);
+    load(true,link.dataset.doctor);
   }));
-  form.addEventListener('submit', async event => {
+  form.addEventListener('submit',async event=>{
     event.preventDefault();
-    if (sending || !selected || submit.disabled) return;
-    const fields = {service:service.value, doctor:selected.doctor, slot:selected.id};
-    const key = JSON.stringify(fields);
-    if (active?.key !== key) active = {key, id:bookingId()};
-    sending = service.disabled = doctor.disabled = true;
+    if(sending || !selected || submit.disabled) return;
+    const chosen=selected;
+    const fields={service:service.value,doctor:chosen.doctor,starts:chosen.starts};
+    const key=JSON.stringify(fields);
+    if(active?.key!==key) active={key,id:bookingId()};
+    sending=service.disabled=doctor.disabled=true;
+    delete status.dataset.state;
     syncSubmit();
-    status.textContent = 'Отправляем заявку…';
+    status.textContent='Отправляем заявку…';
+    let navigating=false;
     try {
-      const response = await bookingFetch('/api/requests', {
-        method:'POST', headers:{'content-type':'application/json'},
-        body:JSON.stringify({...fields, requestId:active.id}),
+      const response=await bookingFetch('/api/requests',{
+        method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...fields,requestId:active.id}),
       });
-      const result = await response.json();
-      if (!response.ok) {
-        status.textContent = result.error;
-        if (response.status === 409) await load(false);
+      const result=await response.json();
+      if(!response.ok) {
+        status.textContent=result.error ?? 'Не удалось сохранить заявку. Попробуйте ещё раз.';
+        if(response.status===409) {
+          slots=slots.filter(item=>!sameSlot(item,chosen));
+          selected=null;
+          renderChoices();
+        }
         return;
       }
-      status.textContent = 'Тестовая заявка №' + result.id + ' отправлена.';
-      follow(active.id);
-      bookingState='accepted';
-      active = null;
-      await load(false);
+      showSaved(result.id,active.id,names.get(chosen.doctor)+' · '+formatter.format(chosen.starts)+' (Пинск).');
+      active=null;
+      slots=slots.filter(item=>!sameSlot(item,chosen));
+      selected=null;
+      renderChoices();
     } catch {
-      status.textContent = 'Не удалось получить ответ. Можно повторить отправку.';
+      if(api) {
+        status.textContent='Повторяем отправку…';
+        nativeSubmit(fields,active.id);
+        navigating=true;
+      } else {
+        status.textContent='Не удалось получить ответ. Можно повторить отправку.';
+      }
     } finally {
-      sending = service.disabled = doctor.disabled = false;
-      syncSubmit();
+      if(!navigating) {
+        sending=service.disabled=doctor.disabled=false;
+        syncSubmit();
+        queueRefresh(800);
+      }
     }
   });
-  const preselect=new URLSearchParams(location.search);
-  if([...service.options].some(option=>option.value===preselect.get('service'))) service.value=preselect.get('service');
-  load(true,preselect.get('doctor'));
-  try { const saved=localStorage.getItem(storageKey); if(saved) follow(saved); } catch {}
+
+  if('IntersectionObserver' in window) {
+    const observer=new IntersectionObserver(([entry])=>{
+      formNearby=entry.isIntersecting;
+      queueRefresh(500);
+    },{rootMargin:'160px'});
+    observer.observe(form);
+  } else formNearby=true;
+  document.addEventListener('visibilitychange',()=>queueRefresh(250));
+
+  const params=new URLSearchParams(location.search);
+  if([...service.options].some(option=>option.value===params.get('service'))) service.value=params.get('service');
+  const nativeResult=params.get('demo-result'), nativeRequest=params.get('demo-request');
+  if(nativeResult) {
+    try {
+      const pending=sessionStorage.getItem(nativeKey);
+      sessionStorage.removeItem(nativeKey);
+      if(pending && pending===nativeRequest) {
+        if(nativeResult==='saved' && /^\d+$/.test(params.get('demo-number')??'')) showSaved(params.get('demo-number'),nativeRequest);
+        else if(nativeResult==='occupied') status.textContent='Выбранное время уже занято или прошло. Выберите другое свободное время.';
+        else if(nativeResult==='limited') status.textContent='Слишком много попыток. Попробуйте позже.';
+        else status.textContent='Не удалось отправить заявку. Попробуйте позже или позвоните в клинику.';
+      }
+    } catch {}
+    for(const key of ['demo-result','demo-request','demo-number']) params.delete(key);
+    history.replaceState(null,'',location.pathname+(params.size?'?'+params:'')+location.hash);
+  } else {
+    try { restoreBooking(localStorage.getItem(storageKey)); } catch {}
+  }
+  load(true,params.get('doctor'));
 }
