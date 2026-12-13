@@ -1,0 +1,63 @@
+.brand svg{border:0;padding:0}
+.film{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:68% 50%;z-index:-2;opacity:0;transition:opacity .42s}
+.film.running{opacity:1}
+.home .intro:before{background:linear-gradient(90deg,#001f23d9,transparent 83%),linear-gradient(#00191c99,transparent 26%,transparent 53%,#03252be6)}
+#services .service{padding:0 0 22px;gap:12px;position:relative}
+#services .service>:not(.treatment){margin-inline:22px;max-width:calc(100% - 44px)}
+#services .service svg{position:absolute;top:15px;left:-6px;background:white;border-radius:50%;width:44px;height:44px;padding:8px}
+.treatment,.headshot,.room{width:100%;overflow:hidden;position:relative;border-radius:16px;aspect-ratio:1.55;margin-bottom:8px}
+.treatment:before,.headshot:before,.room:before,.room:after{content:"";position:absolute;inset:0;background:url(./1.webp) var(--x,0%) var(--y,15%) / 301% auto no-repeat;transition:transform .65s cubic-bezier(.22,.7,.25,1),opacity .52s}
+.treatment:before{background-position-y:var(--y,14%)}
+.service:nth-child(3n+2){--x:50%}.service:nth-child(3n){--x:100%}.service:nth-child(n+4){--y:86%}
+#services .service a:before,.doctor-row a:before{content:"";position:absolute;inset:0;z-index:1}
+.doctor-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px 18px;border:0}
+.doctor-row{position:relative;display:flex;flex-direction:column;align-items:start;padding:0;border:0;gap:14px}
+.doctor-row h3{font-size:clamp(20px,1.9vw,28px)}
+.doctor-row a{margin-top:auto}
+.headshot{aspect-ratio:.86}
+.headshot:before{background-image:url(./0.webp);background-size:auto 201%;background-position:var(--x,5%) var(--y,0%)}
+.doctor-row:nth-child(even){--x:95%}.doctor-row:nth-child(n+3){--y:100%}
+@media(hover:hover){.service:hover .treatment:before,.doctor-row:hover .headshot:before{transform:scale(1.05)}.doctor-row:hover a{background:var(--ink);color:white}}
+.room{aspect-ratio:3.05;background:var(--ink)}
+.room:before,.room:after{background-image:url(./2.webp);background-size:100% auto;background-position:top}
+.room:after{background-position:bottom;opacity:0}
+.office:after{opacity:1}
+.rooms{display:flex;gap:8px;margin-top:18px}
+.rooms button,.quick{font:650 15px Manrope,sans-serif;background:var(--soft);border:none;cursor:pointer;color:var(--ink);border-radius:100px;padding:14px 22px}
+.rooms [aria-pressed=true],.quick{color:white;background:var(--accent)}
+.quick{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom));right:24px;z-index:4;text-decoration:none;box-shadow:0 4px 20px #00282e35;border:1px solid #ffffff88}
+.quick:hover{background:var(--ink)}
+body:has(.top button[aria-expanded=true]) .quick{display:none}
+.glass{display:block;width:min(100%,410px);aspect-ratio:1;margin:38px auto 0;border-radius:50% 50% 14px 14px}
+.booking h4{margin:8px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:18px;letter-spacing:-.03em}
+#slot-days>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(83px,1fr))}
+#slot-days button{text-align:center;font-size:13px;font-weight:650;padding:9px 3px}
+#slot-days button:before{content:attr(data-weekday);display:block;text-transform:uppercase;opacity:.8;font-size:11px}
+#slot-times button{flex-grow:1;text-align:center}
+.booking button[type=submit]:disabled{background:#e8efee;color:#52686a}
+.footer{color:#fff;background:var(--ink);box-shadow:0 0 0 100vmax var(--ink);clip-path:inset(0 -100vmax);padding-block:52px}
+.footer p,.footer a,.footer small{color:white}
+.signature{width:100%;font-size:clamp(31px,9vw,130px);letter-spacing:-.065em;font-weight:550;line-height:1.15;text-decoration:none;padding-bottom:36px;border-bottom:1px solid #ffffff55;margin-bottom:18px}
+@media(max-width:980px){.doctor-list{grid-template-columns:repeat(2,minmax(0,1fr))}.glass{display:none}.room{aspect-ratio:2}.room:before,.room:after{background-size:auto 202%}}
+@media(max-width:780px){
+.home .intro:before{background:linear-gradient(#011e22b8,transparent 21%,#05282a44 32%,#082c30 66%)}
+.film{height:67%;object-position:76% 32%}
+.rooms button,.quick{font-size:13px;padding:13px 15px}
+.quick{right:14px;bottom:calc(12px + env(safe-area-inset-bottom))}
+.room{aspect-ratio:1.35}
+.doctor-row p,.doctor-row div p{font-size:14px}
+.doctor-row h3{font-size:19px}
+.doctor-list{gap:26px 12px}
+.doctor-row{gap:9px}
+.doctor-row .button{padding-inline:7px;font-size:13px}
+.doctor-row a:after{margin-left:3px}
+.doctor-row div{max-width:100%;overflow-wrap:anywhere}
+.footer{padding-bottom:50px}
+}
+@media(max-width:359px){.doctor-list{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.treatment:before,.headshot:before,.room:after{transition:none!important;transform:none!important}.film{display:none}}
+#slot-days button[data-caption]{font-size:0}
+#slot-days button[data-caption]:after{content:attr(data-caption);display:block;font-size:15px;margin-top:3px}
+@media(max-width:980px){.booking-grid>div:first-child{position:relative}.glass{display:block;width:75px;position:absolute;right:0;top:-8px;margin:0;border-radius:50%}.booking-grid h2{padding-right:76px}.booking h2+p{padding-right:56px}}
+@media(max-width:390px){.glass{width:53px;top:-6px}.booking-grid h2{padding-right:54px;font-size:29px}.booking h2+p{padding-right:0}}
+@media(prefers-reduced-motion:no-preference){.doctor-row:hover .headshot:before{transform:scale(1.05)}}
